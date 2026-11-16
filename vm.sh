@@ -596,14 +596,13 @@ start_vm() {
         (( have_curses )) || append+=" console=ttyS0"
         cmd+=(-kernel "$kd/vmlinuz64" -initrd "$kd/corepure64.gz" -append "$append") ;;
     iso|iso-serial)
-        local boot_iso=n
-        if [[ -s $ISO_FILE ]]; then
-            local def=y; [[ $ISO_BOOT == false ]] && def=n
-            ask boot_iso "Boot the installer ISO? (y/n)" "$def" yesno
-            if [[ $boot_iso =~ ^[Yy]$ ]]; then cmd+=(-cdrom "$ISO_FILE" -boot order=dc); ISO_BOOT=true
-            else cmd+=(-boot order=c); ISO_BOOT=false; fi
-            save_vm_config >/dev/null
-        else cmd+=(-boot order=c); fi ;;
+        if [[ $ISO_BOOT == true ]]; then
+            [[ -s $ISO_FILE ]] || { print_status ERROR "Installer ISO missing: $ISO_FILE (if already installed: Edit > Installed = y)"; return 1; }
+            cmd+=(-cdrom "$ISO_FILE" -boot order=dc -no-reboot)
+            print_status INFO "Not installed yet - booting the installer"
+        else
+            cmd+=(-boot order=c)
+        fi ;;
     esac
     # Kernel/ISO systems draw a text screen: shown INSIDE this terminal via curses (no separate window).
     if [[ $OS_MODE != cloud && $OS_MODE != iso-serial ]] && (( have_curses )); then
@@ -644,6 +643,15 @@ start_vm() {
     (( TTY )) && stty sane 2>/dev/null
     rm -f "$VM_DIR/$name.pid"
     echo; print_status INFO "VM '$name' has been shut down"
+    # Installer session finished? A written system disk means it was installed: boot from disk from now on.
+    if [[ $OS_MODE == iso* && $ISO_BOOT == true ]]; then
+        local sz; sz=$(stat -c %s "$IMG_FILE" 2>/dev/null || echo 0)
+        if (( sz > 1610612736 )); then
+            ISO_BOOT=false; save_vm_config >/dev/null
+            print_status SUCCESS "Installation detected - next start boots from the disk"
+            print_status INFO "To run the installer again: Edit VM > Installed = n"
+        fi
+    fi
 }
 
 stop_vm() {
@@ -707,7 +715,7 @@ resize_vm_disk() {
 }
 
 edit_vm_config() {
-    local name=$1 c tmp
+    local name=$1 c tmp inst cur
     load_vm_config "$name" || return 1
     is_vm_running "$name" && print_status WARN "VM is running: changes apply on next start"
     while true; do
@@ -715,7 +723,8 @@ edit_vm_config() {
         menu_item 1 "Hostname"; menu_item 2 "Username"; menu_item 3 "Password"
         menu_item 4 "SSH port"; menu_item 5 "Port forwards"
         menu_item 6 "Memory (RAM)"; menu_item 7 "CPU count"; menu_item 8 "Disk size"
-        if [[ $OS_MODE == cloud ]]; then menu_item 9 "Packages to install"; menu_item 10 "Startup script"; fi
+        if [[ $OS_MODE == cloud ]]; then menu_item 9 "Packages to install"; menu_item 10 "Startup script"
+        elif [[ $OS_MODE == iso* ]]; then menu_item 9 "Installed (y = boot disk, n = boot installer)"; fi
         menu_item 0 "Back"
         echo
         ask c "Choice" "" 
@@ -732,8 +741,13 @@ edit_vm_config() {
             6) ask MEMORY "Memory (MB)" "$MEMORY" number ;;
             7) ask CPUS "CPU cores" "$CPUS" number ;;
             8) resize_vm_disk "$name"; load_vm_config "$name"; continue ;;
-            9)  [[ $OS_MODE == cloud ]] || { print_status ERROR "Cloud images only"; continue; }
-                ask EXTRA_PKGS "Packages (space/comma separated)" "$EXTRA_PKGS" pkgs; EXTRA_PKGS=${EXTRA_PKGS//,/ } ;;
+            9)  if [[ $OS_MODE == cloud ]]; then
+                    ask EXTRA_PKGS "Packages (space/comma separated)" "$EXTRA_PKGS" pkgs; EXTRA_PKGS=${EXTRA_PKGS//,/ }
+                elif [[ $OS_MODE == iso* ]]; then
+                    cur=y; [[ $ISO_BOOT == true ]] && cur=n
+                    ask inst "Installed? (y = boot from disk, n = boot installer)" "$cur" yesno
+                    if [[ $inst =~ ^[Yy]$ ]]; then ISO_BOOT=false; else ISO_BOOT=true; fi
+                else print_status ERROR "Not available for this system"; continue; fi ;;
             10) [[ $OS_MODE == cloud ]] || { print_status ERROR "Cloud images only"; continue; }
                 ask STARTUP "Startup script (file path or command)" "$STARTUP" ;;
             0) return 0 ;;
