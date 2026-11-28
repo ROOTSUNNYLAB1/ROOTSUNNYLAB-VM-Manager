@@ -386,6 +386,26 @@ normalize_image() {   # unpack .xz and make sure the base is qcow2
 
 find_fw() { local f; for f in "$@"; do [[ -r $f ]] && { printf '%s' "$f"; return 0; }; done; return 1; }
 
+uefi_x86() {   # fills FWARGS with working OVMF arguments (combined file first, split CODE+VARS via pflash otherwise)
+    local name=$1 f d c v
+    FWARGS=()
+    for f in /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/qemu/OVMF.fd; do
+        [[ -r $f ]] && { FWARGS=(-bios "$f"); return 0; }
+    done
+    for d in /usr/share/OVMF /usr/share/edk2/ovmf /usr/share/edk2/x64 /usr/share/edk2-ovmf/x64; do
+        for c in OVMF_CODE_4M.fd OVMF_CODE.4m.fd OVMF_CODE.fd; do
+            [[ -r $d/$c ]] || continue
+            for v in OVMF_VARS_4M.fd OVMF_VARS.4m.fd OVMF_VARS.fd; do
+                [[ -r $d/$v ]] || continue
+                [[ -f $VM_DIR/$name-OVMF_VARS.fd ]] || cp -- "$d/$v" "$VM_DIR/$name-OVMF_VARS.fd"
+                FWARGS=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$d/$c" -drive "if=pflash,format=raw,unit=1,file=$VM_DIR/$name-OVMF_VARS.fd")
+                return 0
+            done
+        done
+    done
+    return 1
+}
+
 arch_prereq() {   # tools needed for the chosen architecture / firmware
     if [[ ${ARCH:-amd64} == arm64 ]]; then
         command -v qemu-system-aarch64 &>/dev/null || {
@@ -665,11 +685,11 @@ start_vm() {
         if [[ $ARCH == arm64 ]]; then
             fw=$(find_fw /usr/share/qemu-efi-aarch64/QEMU_EFI.fd /usr/share/edk2/aarch64/QEMU_EFI.fd /usr/share/edk2-armvirt/aarch64/QEMU_EFI.fd /usr/share/AAVMF/AAVMF_CODE.fd) \
                 || { print_status ERROR "UEFI firmware for arm64 not found"; print_status INFO "Ubuntu/Debian: sudo apt install qemu-efi-aarch64"; return 1; }
+            if [[ $fw == *AAVMF_CODE* ]]; then cmd+=(-drive "if=pflash,format=raw,readonly=on,file=$fw"); else cmd+=(-bios "$fw"); fi
         else
-            fw=$(find_fw /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/qemu/OVMF.fd) \
-                || { print_status ERROR "UEFI firmware (OVMF) not found"; print_status INFO "Ubuntu/Debian: sudo apt install ovmf"; return 1; }
+            uefi_x86 "$name" || { print_status ERROR "UEFI firmware (OVMF) not found"; print_status INFO "Ubuntu/Debian: sudo apt install ovmf"; return 1; }
+            cmd+=("${FWARGS[@]}")
         fi
-        if [[ $fw == *AAVMF_CODE* ]]; then cmd+=(-drive "if=pflash,format=raw,readonly=on,file=$fw"); else cmd+=(-bios "$fw"); fi
     fi
     # Kernel/ISO systems draw a text screen: shown INSIDE this terminal via curses (no separate window).
     if [[ $OS_MODE != cloud && $OS_MODE != iso-serial ]] && (( have_curses )); then
@@ -845,7 +865,7 @@ delete_vm() {
     print_status WARN "This permanently deletes VM '$name' and all of its data"
     confirm "Are you sure?" || { print_status INFO "Deletion cancelled"; return 0; }
     is_vm_running "$name" && stop_vm "$name"
-    rm -f "$IMG_FILE" "$SEED_FILE" "$VM_DIR/$name.conf" "$VM_DIR/$name.pid"
+    rm -f "$IMG_FILE" "$SEED_FILE" "$VM_DIR/$name.conf" "$VM_DIR/$name.pid" "$VM_DIR/$name-OVMF_VARS.fd"
     print_status SUCCESS "VM '$name' deleted"
 }
 
@@ -901,7 +921,7 @@ vm_table() {
         printf '  %sNo virtual machines yet. Choose 1 to create your first one.%s\n\n' "$C_DIM" "$C_RST"; return
     fi
     local -a act=(num name status sys res ssh)
-    local -A W=([num]=3 [name]=18 [status]=9 [sys]=15 [res]=12 [ssh]=5)
+    local -A W=([num]=3 [name]=18 [status]=9 [sys]=20 [res]=12 [ssh]=5)
     local -A H=([num]="#" [name]="NAME" [status]="STATUS" [sys]="SYSTEM" [res]="RESOURCES" [ssh]="SSH")
     tw()   { local t=1 k; for k in "${act[@]}"; do t=$(( t + W[$k] + 3 )); done; echo "$t"; }
     has()  { local k; for k in "${act[@]}"; do [[ $k == "$1" ]] && return 0; done; return 1; }
@@ -936,6 +956,7 @@ vm_table() {
         v=${VMS[i]}
         info=$( load_vm_config "$v" 2>/dev/null && echo "$MEMORY|$CPUS|$SSH_PORT|$OS_TYPE $CODENAME" )
         IFS='|' read -r mem cpus port os <<< "$info"
+        os=${os/-amd64/}; os=${os/-arm64/ arm64}
         if is_vm_running "$v"; then st="Running"; sc=$C_OK; else st="Stopped"; sc=$C_DIM; fi
         out="${C_DIM}│${C_RST}"
         for c in "${act[@]}"; do
