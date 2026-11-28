@@ -279,9 +279,9 @@ declare -A OS_OPTIONS=(
     ["Arch Linux"]="arch|rolling|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2|arch|arch|arch"
     ["openSUSE Leap 15.6"]="opensuse|leap15.6|https://download.opensuse.org/distribution/leap/15.6/appliances/openSUSE-Leap-15.6-Minimal-VM.x86_64-Cloud.qcow2|leap156|suse|suse"
     ["openSUSE Tumbleweed"]="opensuse|tumbleweed|https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2|tumbleweed|suse|suse"
-    ["Armbian Debian 13 (amd64)"]="armbian|trixie-amd64|https://dl.armbian.com/uefi-x86/Trixie_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
+    ["Armbian Debian 13 (amd64)"]="armbian|trixie-amd64|https://stpete-mirror.armbian.com/dl/uefi-x86/archive/Armbian_26.11.3_Uefi-x86_trixie_cloud_6.18.65_minimal.img.qcow2 https://dl.armbian.com/uefi-x86/Trixie_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
     ["Armbian Debian 13 (arm64)"]="armbian|trixie-arm64|https://dl.armbian.com/uefi-arm64/Trixie_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||arm64|uefi"
-    ["Armbian Ubuntu 26.04 (amd64)"]="armbian|resolute-amd64|https://dl.armbian.com/uefi-x86/Resolute_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
+    ["Armbian Ubuntu 26.04 (amd64)"]="armbian|resolute-amd64|https://stpete-mirror.armbian.com/dl/uefi-x86/archive/Armbian_26.11.3_Uefi-x86_resolute_cloud_6.18.65_minimal.img.qcow2 https://dl.armbian.com/uefi-x86/Resolute_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
     ["Armbian Ubuntu 26.04 (arm64)"]="armbian|resolute-arm64|https://dl.armbian.com/uefi-arm64/Resolute_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||arm64|uefi"
     ["Proxmox VE"]="proxmox|ve|AUTOPVE|pve|root|set-in-installer|iso-serial|4096|32G|8006:8006"
     ["Ubuntu 22.04"]="ubuntu|jammy|https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img|ubuntu22|ubuntu|ubuntu"
@@ -454,7 +454,9 @@ prepare_image() {
         if [[ -s $base ]]; then
             print_status INFO "Using cached base image"
         else
-            download_image "$IMG_URL" "$base" || return 1
+            # IMG_URL may list backup mirrors (space separated); they are tried in order
+            # shellcheck disable=SC2086
+            fetch_first "$base" $IMG_URL || return 1
             normalize_image "$base" || { rm -f "$base"; return 1; }
         fi
         run_task "Creating VM disk" cp -- "$base" "$IMG_FILE" || return 1
