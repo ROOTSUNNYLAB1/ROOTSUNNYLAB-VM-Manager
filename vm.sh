@@ -271,7 +271,7 @@ check_dependencies() {
 VM_DIR="${VM_DIR:-$HOME/vms}"
 CACHE_DIR="$VM_DIR/.cache"
 
-OS_ORDER=("Ubuntu 20.04" "Ubuntu 22.04" "Ubuntu 24.04" "Ubuntu 25.04" "Ubuntu 26.04" "Debian 11" "Debian 12" "Debian 13" "Fedora 40" "CentOS Stream 9" "AlmaLinux 8" "AlmaLinux 9" "Rocky Linux 8" "Rocky Linux 9" "Arch Linux" "openSUSE Leap 15.6" "openSUSE Tumbleweed" "Proxmox VE")
+OS_ORDER=("Ubuntu 20.04" "Ubuntu 22.04" "Ubuntu 24.04" "Ubuntu 25.04" "Ubuntu 26.04" "Debian 11" "Debian 12" "Debian 13" "Fedora 40" "CentOS Stream 9" "AlmaLinux 8" "AlmaLinux 9" "Rocky Linux 8" "Rocky Linux 9" "Arch Linux" "openSUSE Leap 15.6" "openSUSE Tumbleweed" "Armbian Debian 13 (amd64)" "Armbian Debian 13 (arm64)" "Armbian Ubuntu 26.04 (amd64)" "Armbian Ubuntu 26.04 (arm64)" "Proxmox VE")
 declare -A OS_OPTIONS=(
     ["Ubuntu 20.04"]="ubuntu|focal|https://cloud-images.ubuntu.com/focal/current/focal-server-cloudimg-amd64.img|ubuntu20|ubuntu|ubuntu"
     ["AlmaLinux 8"]="almalinux|8|https://repo.almalinux.org/almalinux/8/cloud/x86_64/images/AlmaLinux-8-GenericCloud-latest.x86_64.qcow2|almalinux8|alma|alma"
@@ -279,6 +279,10 @@ declare -A OS_OPTIONS=(
     ["Arch Linux"]="arch|rolling|https://geo.mirror.pkgbuild.com/images/latest/Arch-Linux-x86_64-cloudimg.qcow2|arch|arch|arch"
     ["openSUSE Leap 15.6"]="opensuse|leap15.6|https://download.opensuse.org/distribution/leap/15.6/appliances/openSUSE-Leap-15.6-Minimal-VM.x86_64-Cloud.qcow2|leap156|suse|suse"
     ["openSUSE Tumbleweed"]="opensuse|tumbleweed|https://download.opensuse.org/tumbleweed/appliances/openSUSE-Tumbleweed-Minimal-VM.x86_64-Cloud.qcow2|tumbleweed|suse|suse"
+    ["Armbian Debian 13 (amd64)"]="armbian|trixie-amd64|https://dl.armbian.com/uefi-x86/Trixie_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
+    ["Armbian Debian 13 (arm64)"]="armbian|trixie-arm64|https://dl.armbian.com/uefi-arm64/Trixie_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||arm64|uefi"
+    ["Armbian Ubuntu 26.04 (amd64)"]="armbian|resolute-amd64|https://dl.armbian.com/uefi-x86/Resolute_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||amd64|uefi"
+    ["Armbian Ubuntu 26.04 (arm64)"]="armbian|resolute-arm64|https://dl.armbian.com/uefi-arm64/Resolute_cloud_minimal-qcow2|armbian|armbian|armbian|cloud|2048|20G||arm64|uefi"
     ["Proxmox VE"]="proxmox|ve|AUTOPVE|pve|root|set-in-installer|iso-serial|4096|32G|8006:8006"
     ["Ubuntu 22.04"]="ubuntu|jammy|https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img|ubuntu22|ubuntu|ubuntu"
     ["Ubuntu 24.04"]="ubuntu|noble|https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img|ubuntu24|ubuntu|ubuntu"
@@ -291,13 +295,13 @@ declare -A OS_OPTIONS=(
     ["CentOS Stream 9"]="centos|stream9|https://cloud.centos.org/centos/9-stream/x86_64/images/CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2|centos9|centos|centos"
     ["AlmaLinux 9"]="almalinux|9|https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2|almalinux9|alma|alma"
     ["Rocky Linux 9"]="rockylinux|9|https://download.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud.latest.x86_64.qcow2|rocky9|rocky|rocky"
-    # fields: type|codename|url|hostname|user|password|mode|default-ram|default-disk   (mode: cloud | kernel | iso)
+    # fields: type|codename|url|hostname|user|password|mode|default-ram|default-disk|default-forwards|arch|firmware   (mode: cloud | kernel | iso)
 )
 
 # ------------------------------------------------------------------------------
 #  VM config storage
 # ------------------------------------------------------------------------------
-CFG_KEYS=(VM_NAME OS_TYPE CODENAME IMG_URL VM_HOSTNAME USERNAME PASSWORD DISK_SIZE MEMORY CPUS SSH_PORT GUI_MODE PORT_FORWARDS IMG_FILE SEED_FILE CREATED OS_MODE ISO_FILE ISO_BOOT EXTRA_PKGS STARTUP)
+CFG_KEYS=(VM_NAME OS_TYPE CODENAME IMG_URL VM_HOSTNAME USERNAME PASSWORD DISK_SIZE MEMORY CPUS SSH_PORT GUI_MODE PORT_FORWARDS IMG_FILE SEED_FILE CREATED OS_MODE ISO_FILE ISO_BOOT EXTRA_PKGS STARTUP ARCH FIRMWARE)
 
 get_vm_list() {
     find "$VM_DIR" -maxdepth 1 -name '*.conf' -printf '%f\n' 2>/dev/null | sed 's/\.conf$//' | sort
@@ -312,6 +316,7 @@ load_vm_config() {
     VM_HOSTNAME="${VM_HOSTNAME:-${HOSTNAME:-$VM_NAME}}"   # old configs used HOSTNAME
     PORT_FORWARDS="${PORT_FORWARDS:-}"
     EXTRA_PKGS="${EXTRA_PKGS:-}"; STARTUP="${STARTUP:-}"
+    ARCH="${ARCH:-amd64}"; FIRMWARE="${FIRMWARE:-bios}"
     OS_MODE="${OS_MODE:-cloud}"; ISO_FILE="${ISO_FILE:-}"; ISO_BOOT="${ISO_BOOT:-true}"
     return 0
 }
@@ -364,6 +369,31 @@ download_image() {  # $1 = url, $2 = output
 TC_MIRRORS=(https://ftp.nl.freebsd.org/os/Linux/distr/tinycorelinux https://tinycorelinux.net)
 ART_INDEXES=(https://download.artixlinux.org/weekly-iso/ https://iso.artixlinux.org/weekly-iso/)
 PVE_INDEXES=(https://enterprise.proxmox.com/iso/ https://download.proxmox.com/iso/)
+
+normalize_image() {   # unpack .xz and make sure the base is qcow2
+    local f=$1 magic fmt
+    magic=$(head -c 6 "$f" | od -An -tx1 | tr -d ' \n')
+    if [[ $magic == fd377a585a00 ]]; then
+        command -v xz &>/dev/null || { print_status ERROR "xz is needed to unpack this image (apt install xz-utils)"; return 1; }
+        run_task "Unpacking image" bash -c 'xz -dc < "$1" > "$1.raw" && mv -- "$1.raw" "$1"' _ "$f" || return 1
+    fi
+    fmt=$(qemu-img info "$f" 2>/dev/null | awk '/^file format:/{print $3}')
+    if [[ -n $fmt && $fmt != qcow2 ]]; then
+        run_task "Converting image to qcow2" bash -c 'qemu-img convert -O qcow2 "$1" "$1.q" && mv -- "$1.q" "$1"' _ "$f" || return 1
+    fi
+    return 0
+}
+
+find_fw() { local f; for f in "$@"; do [[ -r $f ]] && { printf '%s' "$f"; return 0; }; done; return 1; }
+
+arch_prereq() {   # tools needed for the chosen architecture / firmware
+    if [[ ${ARCH:-amd64} == arm64 ]]; then
+        command -v qemu-system-aarch64 &>/dev/null || {
+            print_status ERROR "arm64 needs qemu-system-aarch64"
+            print_status INFO  "Ubuntu/Debian: sudo apt install qemu-system-arm qemu-efi-aarch64"; return 1; }
+    fi
+    return 0
+}
 
 fetch_first() {   # fetch_first OUT url1 url2 ...   (tries mirrors in order)
     local out=$1 u; shift
@@ -425,6 +455,7 @@ prepare_image() {
             print_status INFO "Using cached base image"
         else
             download_image "$IMG_URL" "$base" || return 1
+            normalize_image "$base" || { rm -f "$base"; return 1; }
         fi
         run_task "Creating VM disk" cp -- "$base" "$IMG_FILE" || return 1
         run_task "Resizing disk to $DISK_SIZE" qemu-img resize "$IMG_FILE" "$DISK_SIZE" \
@@ -502,7 +533,9 @@ create_new_vm() {
     done
     os="${OS_ORDER[choice-1]}"
     local DEFAULT_HOSTNAME DEFAULT_USERNAME DEFAULT_PASSWORD DEF_MEM DEF_DISK DEF_FWD
-    IFS='|' read -r OS_TYPE CODENAME IMG_URL DEFAULT_HOSTNAME DEFAULT_USERNAME DEFAULT_PASSWORD OS_MODE DEF_MEM DEF_DISK DEF_FWD <<< "${OS_OPTIONS[$os]}"
+    IFS='|' read -r OS_TYPE CODENAME IMG_URL DEFAULT_HOSTNAME DEFAULT_USERNAME DEFAULT_PASSWORD OS_MODE DEF_MEM DEF_DISK DEF_FWD ARCH FIRMWARE <<< "${OS_OPTIONS[$os]}"
+    ARCH=${ARCH:-amd64}; FIRMWARE=${FIRMWARE:-bios}
+    arch_prereq || return 1
     OS_MODE=${OS_MODE:-cloud}; DEF_MEM=${DEF_MEM:-2048}; DEF_DISK=${DEF_DISK:-20G}; ISO_FILE=""; ISO_BOOT=true
     echo
 
@@ -556,8 +589,15 @@ start_vm() {
     [[ -f $IMG_FILE ]] || { print_status ERROR "VM image not found: $IMG_FILE"; return 1; }
     if [[ $OS_MODE == cloud && ! -f $SEED_FILE ]]; then print_status WARN "Seed file missing, rebuilding"; build_seed || return 1; fi
 
+    arch_prereq || return 1
+    local QEMU=qemu-system-x86_64
+    [[ $ARCH == arm64 ]] && QEMU=qemu-system-aarch64
     local accel="NO KVM (software)" use_kvm=0
-    kvm_ok && { use_kvm=1; accel="KVM (hardware)"; }
+    if [[ $ARCH == arm64 ]]; then
+        if [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]]; then use_kvm=1; accel="KVM (hardware)"; fi
+    else
+        kvm_ok && { use_kvm=1; accel="KVM (hardware)"; }
+    fi
 
     local hostfwd="hostfwd=tcp::${SSH_PORT}-:22" fw fws=()
     if [[ -n $PORT_FORWARDS ]]; then
@@ -567,15 +607,27 @@ start_vm() {
 
     # Faster NIC: modern virtio-net (packed ring, merged rx buffers, 10G link) when this QEMU supports it
     local nic="virtio-net-pci,netdev=n0,mrg_rxbuf=on,speed=10000,duplex=full" nh
-    nh=$(qemu-system-x86_64 -device virtio-net-pci,help 2>&1)
+    nh=$("$QEMU" -device virtio-net-pci,help 2>&1)
     [[ $nh == *packed* ]] && nic+=",packed=on"
     local tcg="tcg"
-    timeout 3 qemu-system-x86_64 -machine none -accel tcg,thread=multi,tb-size=512 -display none -nodefaults -S >/dev/null 2>&1
+    timeout 3 "$QEMU" -machine none -accel tcg,thread=multi,tb-size=512 -display none -nodefaults -S >/dev/null 2>&1
     (( $? == 124 )) && tcg="tcg,thread=multi,tb-size=512"
 
+    # CPU: KVM = real host CPU passthrough. Software mode can't pass the CPU through,
+    # so it emulates a full-featured CPU that reports the host's model name to the guest.
+    local host_model="" tcg_cpu="max" cpu_desc
+    if [[ $ARCH != arm64 ]]; then
+        host_model=$(awk -F': *' '/^model name/{print $2; exit}' /proc/cpuinfo 2>/dev/null)
+        [[ -n $host_model ]] && tcg_cpu="max,model-id=${host_model//,/,,}"
+    fi
+    if (( use_kvm )); then cpu_desc="host passthrough (KVM)"
+    elif [[ -n $host_model ]]; then cpu_desc="host model: $host_model (software)"
+    else cpu_desc="max features (software)"; fi
+
     local cmd=(
-        qemu-system-x86_64
-        -m "$MEMORY" -smp "$CPUS"
+        "$QEMU"
+        -m "$MEMORY" -smp "$CPUS,sockets=1,cores=$CPUS,threads=1"
+        -smbios "type=1,manufacturer=ROOTSUNNYLAB,product=Virtual Machine"
         -drive "file=$IMG_FILE,format=qcow2,if=virtio"
         -device "$nic"
         -netdev "user,id=n0,ipv6=off,$hostfwd"
@@ -585,7 +637,7 @@ start_vm() {
         -pidfile "$VM_DIR/$name.pid"
     )
     local have_curses=0 exit_hint="Ctrl+A, then X" console="this terminal (serial)" append=""
-    qemu-system-x86_64 -display help 2>&1 | grep -qw curses && have_curses=1
+    "$QEMU" -display help 2>&1 | grep -qw curses && have_curses=1
     case $OS_MODE in
     cloud)
         cmd+=(-drive "file=$SEED_FILE,format=raw,if=virtio" -boot order=c) ;;
@@ -604,6 +656,19 @@ start_vm() {
             cmd+=(-boot order=c)
         fi ;;
     esac
+    # UEFI guests (Armbian) and arm64 machines need firmware / a different machine type
+    [[ $ARCH == arm64 ]] && cmd+=(-machine virt,gic-version=max)
+    if [[ $FIRMWARE == uefi && $OS_MODE == cloud ]]; then
+        local fw
+        if [[ $ARCH == arm64 ]]; then
+            fw=$(find_fw /usr/share/qemu-efi-aarch64/QEMU_EFI.fd /usr/share/edk2/aarch64/QEMU_EFI.fd /usr/share/edk2-armvirt/aarch64/QEMU_EFI.fd /usr/share/AAVMF/AAVMF_CODE.fd) \
+                || { print_status ERROR "UEFI firmware for arm64 not found"; print_status INFO "Ubuntu/Debian: sudo apt install qemu-efi-aarch64"; return 1; }
+        else
+            fw=$(find_fw /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd /usr/share/OVMF/OVMF.fd /usr/share/edk2/ovmf/OVMF_CODE.fd /usr/share/edk2/x64/OVMF_CODE.4m.fd /usr/share/edk2/x64/OVMF_CODE.fd /usr/share/qemu/OVMF.fd) \
+                || { print_status ERROR "UEFI firmware (OVMF) not found"; print_status INFO "Ubuntu/Debian: sudo apt install ovmf"; return 1; }
+        fi
+        if [[ $fw == *AAVMF_CODE* ]]; then cmd+=(-drive "if=pflash,format=raw,readonly=on,file=$fw"); else cmd+=(-bios "$fw"); fi
+    fi
     # Kernel/ISO systems draw a text screen: shown INSIDE this terminal via curses (no separate window).
     if [[ $OS_MODE != cloud && $OS_MODE != iso-serial ]] && (( have_curses )); then
         exit_hint="Alt+2 (or Esc then 2), type: quit"; console="this terminal (text screen)"
@@ -616,9 +681,14 @@ start_vm() {
 
     section "Launching $name"
     kv "Acceleration" "$accel"
+    kv "CPU"          "$cpu_desc"
+    [[ $ARCH == arm64 ]] && kv "Architecture" "arm64 (aarch64)"
     kv "Resources"    "$CPUS vCPU  ·  $MEMORY MB RAM  ·  $DISK_SIZE disk"
     if [[ $OS_MODE == cloud ]]; then kv "SSH" "ssh -p $SSH_PORT $USERNAME@localhost"; fi
     kv "Login"        "$USERNAME / $PASSWORD"
+    if [[ $ARCH == arm64 ]] && (( ! use_kvm )); then
+        print_status WARN "arm64 is emulated on this CPU: slow, the first boot can take several minutes"
+    fi
     if [[ $OS_TYPE == proxmox ]]; then
         kv "Installer"    "pick: Install Proxmox VE (Terminal UI, Serial Console)"
         kv "Web UI"       "https://localhost:8006  (after install)"
@@ -628,18 +698,24 @@ start_vm() {
     kv "Exit console" "$exit_hint"
     echo
     progress_anim "Starting QEMU" 26
-    local rc=0 t0=$SECONDS
-    if (( use_kvm )); then
-        "${cmd[@]}" -accel kvm -cpu host; rc=$?
-        if (( rc != 0 && SECONDS - t0 < 25 )); then
-            (( TTY )) && stty sane 2>/dev/null
-            echo; print_status WARN "KVM failed (exit $rc) - falling back to NO KVM (software)"
-            rm -f "$VM_DIR/$name.pid"; sleep 1
-            "${cmd[@]}" -accel "$tcg" -cpu max
-        fi
-    else
-        "${cmd[@]}" -accel "$tcg" -cpu max
-    fi
+    # Fallback chain: KVM + host CPU  ->  KVM + generic CPU  ->  software + host model  ->  software, plain
+    local -a attempts=()
+    (( use_kvm )) && attempts+=("kvm|host" "kvm|max")
+    attempts+=("tcg|$tcg_cpu")
+    [[ $tcg_cpu != max ]] && attempts+=("tcg|max")
+    local att kind cspec rc=0 t0 i
+    local -a acc
+    for (( i = 0; i < ${#attempts[@]}; i++ )); do
+        att=${attempts[i]}; kind=${att%%|*}; cspec=${att#*|}
+        if [[ $kind == kvm ]]; then acc=(-accel kvm); else acc=(-accel "$tcg"); fi
+        t0=$SECONDS
+        "${cmd[@]}" "${acc[@]}" -cpu "$cspec"; rc=$?
+        # a normal session (or any run that lasted) ends here; a quick failure tries the next option
+        (( rc == 0 || SECONDS - t0 >= 25 || i == ${#attempts[@]} - 1 )) && break
+        (( TTY )) && stty sane 2>/dev/null
+        echo; print_status WARN "Start failed (exit $rc, ${kind^^} / cpu ${cspec%%,*}) - trying the next option"
+        rm -f "$VM_DIR/$name.pid"; sleep 1
+    done
     (( TTY )) && stty sane 2>/dev/null
     rm -f "$VM_DIR/$name.pid"
     echo; print_status INFO "VM '$name' has been shut down"
